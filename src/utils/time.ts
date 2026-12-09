@@ -34,11 +34,11 @@ const RECENT_DAYS: Record<number, string> = {
 
 /**
  * When a task was completed, for the Done tab: "Today", "Yesterday",
- * "Two days ago", or a short date once it is a week old.
+ * "Two days ago", "N days ago", or a short date once it is a week old.
  */
 export function formatCompleted(timestamp: number) {
   const diffDays = daysAgo(timestamp);
   if (diffDays >= 7) return formatDay(timestamp);
-  const words = RECENT_DAYS[diffDays];
+  const words = RECENT_DAYS[diffDays] ?? `${diffDays} days ago`;
   return words[0].toUpperCase() + words.slice(1);
 }
