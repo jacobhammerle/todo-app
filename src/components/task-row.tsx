@@ -3,7 +3,7 @@ import { ListItem, Text } from "@expo/ui";
 import { TaskCheck } from "@/components/task-check";
 import { useTheme } from "@/hooks/use-theme";
 import type { Todo } from "@/state/todos";
-import { formatDay } from "@/utils/time";
+import { formatCompleted, formatDay } from "@/utils/time";
 
 /** The one-line summary under a title: due date, priority, notes. */
 function describe(todo: Todo) {
@@ -42,7 +42,7 @@ export function TaskRow({
       trailing={
         showDate && todo.completedAt !== undefined ? (
           <Text textStyle={{ fontSize: 15, color: colors.textSecondary }}>
-            {formatDay(todo.completedAt)}
+            {formatCompleted(todo.completedAt)}
           </Text>
         ) : undefined
       }
