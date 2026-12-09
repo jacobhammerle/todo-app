@@ -89,25 +89,56 @@ argent_device
 sleep 15
 
 # Deterministic floor beneath the AI replicator: the Tasks screen ("Add
-# a task") is on screen (polls, relaunches once; comment-lib.sh).
-wait_for_home "Add a task"
+# a task") is on screen (polls, relaunches once; comment-lib.sh). With
+# --crash-ok, an app that shows its error fallback at launch (before and
+# after a relaunch) is not an environment failure: it is the bug,
+# observed. The verdict is written here from the fallback's error text,
+# the fallback screenshot and tree are already in evidence/, and the
+# replication agent is skipped (there is no screen to drive). The fix
+# agent reads the issue's stack trace and triage from /tmp/issue-info.json.
+wait_for_home "Add a task" --crash-ok
 
-# The replication prompt lives in the repo (YAML has a 16 kB server limit).
-cp .eas/expo-bot-issue-prompt.md /tmp/issue-prompt.md
-printf '\nThe issue under triage is #%s: "%s".\n' "$ISSUE_NUMBER" "$ISSUE_TITLE" >> /tmp/issue-prompt.md
-printf '\nThe device udid for every argent command is: %s\n' "$UDID" >> /tmp/issue-prompt.md
-printf 'The app id (<app-id>) for every --bundleId flag is: %s\n' "$APP_ID" >> /tmp/issue-prompt.md
-if [ -n "${INSTRUCTION:-}" ]; then
-  printf "\nGuidance for this run (from the ${BOT} comment): %s\n" "$INSTRUCTION" >> /tmp/issue-prompt.md
-fi
-
-echo "Running the replication agent..."
-# The verdict file is the contract; the agent's exit code is not. The
-# timeout is the hard backstop: a hung agent is killed, leaves no verdict,
-# and the run reports inconclusive.
 rm -f /tmp/issue-verdict.md
-bash scripts/agent/run-agent.sh run --prompt-file /tmp/issue-prompt.md \
-  --profile simulator --max-turns 120 --timeout 20m
+if [ -n "$HOME_CRASHED" ]; then
+  cat > /tmp/issue-verdict.md <<EOF
+REPLICATED: The app shows its error fallback at launch: ${HOME_CRASH_MESSAGE}
+
+### What I tried
+
+1. Installed the ${BASE_BRANCH} build on a cloud iOS simulator and launched it.
+2. Waited for the Tasks screen, then relaunched the app once.
+
+### What I observed
+
+The root error boundary's fallback ("Something went wrong") was on screen
+both times, before any interaction; the Tasks screen never appeared
+(1-launch-error-fallback.png, home-snapshot.txt). The error text on the
+fallback: \`${HOME_CRASH_MESSAGE}\`.
+
+### Assessment
+
+The error happens while the app renders its first frame, so the reported
+steps could not be followed and the interactive replication was skipped.
+The native tabs mount every screen at launch, so the throwing screen can
+be any tab; the stack trace and triage on the issue name the code path.
+EOF
+else
+  # The replication prompt lives in the repo (YAML has a 16 kB server limit).
+  cp .eas/expo-bot-issue-prompt.md /tmp/issue-prompt.md
+  printf '\nThe issue under triage is #%s: "%s".\n' "$ISSUE_NUMBER" "$ISSUE_TITLE" >> /tmp/issue-prompt.md
+  printf '\nThe device udid for every argent command is: %s\n' "$UDID" >> /tmp/issue-prompt.md
+  printf 'The app id (<app-id>) for every --bundleId flag is: %s\n' "$APP_ID" >> /tmp/issue-prompt.md
+  if [ -n "${INSTRUCTION:-}" ]; then
+    printf "\nGuidance for this run (from the ${BOT} comment): %s\n" "$INSTRUCTION" >> /tmp/issue-prompt.md
+  fi
+
+  echo "Running the replication agent..."
+  # The verdict file is the contract; the agent's exit code is not. The
+  # timeout is the hard backstop: a hung agent is killed, leaves no verdict,
+  # and the run reports inconclusive.
+  bash scripts/agent/run-agent.sh run --prompt-file /tmp/issue-prompt.md \
+    --profile simulator --max-turns 120 --timeout 20m
+fi
 
 if [ ! -s /tmp/issue-verdict.md ]; then
   echo "INCONCLUSIVE: the replicator produced no verdict (agent error, timeout, or runaway)." > /tmp/issue-verdict.md

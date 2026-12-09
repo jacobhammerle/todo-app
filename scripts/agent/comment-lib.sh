@@ -254,17 +254,33 @@ argent_device() {
   echo "argent session device: $UDID"
 }
 
-# wait_for_home "<marker text>" -> deterministic floor beneath the AI
-# agent: poll describe (up to six times) until the marker is in the UI
-# tree, relaunching the app once if it stays away; the last tree goes to
-# /tmp/home-snapshot.txt, and a missing marker exits 1. Needs UDID
-# (argent_device) and APP_ID. Right after boot the tree can still be
-# empty (seen in practice: 15 s after ready the accessibility read saw
-# no foreground app). Odd attempts pass --bundleId (measures the app's
-# connection state on iOS); even attempts do not, in case a platform
-# rejects it.
+# wait_for_home "<marker text>" [--crash-ok] -> deterministic floor
+# beneath the AI agent: poll describe (up to six times) until the marker
+# is in the UI tree, relaunching the app once if it stays away; the last
+# tree goes to /tmp/home-snapshot.txt, and a missing marker exits 1.
+# Needs UDID (argent_device) and APP_ID. Right after boot the tree can
+# still be empty (seen in practice: 15 s after ready the accessibility
+# read saw no foreground app). Odd attempts pass --bundleId (measures the
+# app's connection state on iOS); even attempts do not, in case a
+# platform rejects it.
+#
+# The app's root error boundary (src/components/error-fallback.tsx)
+# replaces the whole tree with "Something went wrong" when any screen
+# throws while rendering; the native tabs mount every screen at launch,
+# so a render bug on any tab shows the fallback instead of the home
+# screen (seen in practice: issue #17). That is the bug on screen, not an
+# environment failure. When the fallback is up, the app is relaunched
+# once; if it comes back, the fallback's error text goes to
+# HOME_CRASH_MESSAGE, the tree to evidence/home-snapshot.txt, a full-size
+# screenshot to evidence/1-launch-error-fallback.png, and with --crash-ok
+# the function returns 0 with HOME_CRASHED=1 so the caller can report a
+# launch crash as its verdict. Without --crash-ok it exits 1 as before.
+HOME_CRASH_MARKER="Something went wrong"
 wait_for_home() {
-  local marker=$1 attempt snapshot=""
+  local marker=$1 crash_ok="" attempt snapshot="" relaunched=""
+  [ "${2:-}" = "--crash-ok" ] && crash_ok=1
+  HOME_CRASHED=""
+  HOME_CRASH_MESSAGE=""
   for attempt in 1 2 3 4 5 6; do
     if [ $((attempt % 2)) -eq 1 ]; then
       snapshot=$(bash scripts/agent/argent.sh run describe --udid "$UDID" --bundleId "$APP_ID" 2>&1 || true)
@@ -274,9 +290,18 @@ wait_for_home() {
     if echo "$snapshot" | grep -q "$marker"; then
       break
     fi
-    echo "Home screen not visible yet (attempt ${attempt})."
-    if [ "$attempt" -eq 3 ]; then
+    if echo "$snapshot" | grep -q "$HOME_CRASH_MARKER"; then
+      if [ -n "$relaunched" ]; then
+        HOME_CRASHED=1
+        break
+      fi
+      echo "Error fallback on screen (attempt ${attempt}); relaunching once to see whether it recurs."
+    else
+      echo "Home screen not visible yet (attempt ${attempt})."
+    fi
+    if [ -z "$relaunched" ] && { [ "$attempt" -eq 3 ] || echo "$snapshot" | grep -q "$HOME_CRASH_MARKER"; }; then
       echo "Relaunching the app once..."
+      relaunched=1
       if bash scripts/agent/argent.sh run restart-app --udid "$UDID" --bundleId "$APP_ID" >/tmp/relaunch.txt 2>&1; then
         echo "Relaunch sent."
       else
@@ -287,12 +312,33 @@ wait_for_home() {
     sleep 5
   done
   echo "$snapshot" | tee /tmp/home-snapshot.txt
-  if ! echo "$snapshot" | grep -q "$marker"; then
-    echo "❌ Home screen ('${marker}') not visible after launch and one relaunch."
-    # Keep the last tree with the evidence so the uploaded artifact says why.
-    [ -d evidence ] && cp /tmp/home-snapshot.txt evidence/home-snapshot.txt
+  [ -d evidence ] && cp /tmp/home-snapshot.txt evidence/home-snapshot.txt
+  if [ -n "$HOME_CRASHED" ]; then
+    HOME_CRASH_MESSAGE=$(home_crash_message "$snapshot")
+    echo "❌ The app shows its error fallback at launch, before and after a relaunch: ${HOME_CRASH_MESSAGE}"
+    if [ -d evidence ]; then
+      bash scripts/agent/argent.sh run screenshot --udid "$UDID" --scale 1 \
+        --out evidence/1-launch-error-fallback.png >/dev/null 2>&1 || true
+    fi
+    [ -n "$crash_ok" ] && return 0
     exit 1
   fi
+  if ! echo "$snapshot" | grep -q "$marker"; then
+    echo "❌ Home screen ('${marker}') not visible after launch and one relaunch."
+    exit 1
+  fi
+}
+
+# home_crash_message "<describe output>" -> the error text the fallback
+# shows (its third static text; the first two are the title and the hint).
+# describe prints the tree inside a JSON string, so quotes are escaped.
+home_crash_message() {
+  local msg
+  msg=$(printf '%s' "$1" | grep -oE 'AXStaticText \\"[^"\\]+\\"' \
+    | grep -vE "$HOME_CRASH_MARKER|reported to Expo Observe" \
+    | head -n 1 | sed -E 's/^AXStaticText \\"(.*)\\"$/\1/')
+  [ -n "$msg" ] || msg="(error text not in the tree; see home-snapshot.txt)"
+  printf '%s' "$msg"
 }
 
 # cap_diff <file> -> keep a diff within the prompt budget (150 kB).
