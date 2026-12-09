@@ -1,0 +1,110 @@
+# ──────────────────────────────────────────────────────────────────────
+# Observe error intake
+#
+# A production build reports a JavaScript error or a native crash to
+# Expo Observe. The first occurrence of a new error group fires this
+# workflow, which:
+#
+#   1. fetch:    pull the error group, its recent occurrences with stack
+#                traces, and the session timeline that led to the newest
+#                one (eas observe:errors, eas observe:session)
+#   2. triage:   an agent maps the stack trace to a screen and a code
+#                path, writes a title, a cause hypothesis, repro steps,
+#                and one line of guidance for the replication agent
+#   3. file:     open a GitHub issue (labels: observe + bug)
+#   4. dispatch: expo-bot-issue.yml replicates the error on an Expo
+#                Simulator, opens a fix PR, and with auto_verify=true
+#                verifies that PR on a second simulator. Evidence sites
+#                land on the issue and on the PR.
+#
+# The same loop as the TestFlight intake (testflight-feedback.yml,
+# testflight-crash.yml), with Observe as the reporter instead of a
+# tester: the three workflows share scripts/agent/intake.sh and
+# scripts/agent/intake-lib.mjs, and differ in the fetch and the prompt
+# (scripts/agent/intake-observe.mjs, .eas/observe-triage-prompt.md).
+#
+# Newness is per project, environment, and fingerprint: repeated
+# occurrences of the same group do not start another run, and error
+# groups that existed before this file landed on the default branch
+# never do. The Admin tab's Observe section sends a test error on
+# purpose; the intake files it (so the pipeline can be watched end to
+# end) and skips the replication.
+#
+# Setup: connect the project's GitHub repository on expo.dev, ship a
+# build that includes expo-observe, and put this file on the default
+# branch. Run manually against the newest error group, or one fingerprint
+# (the first column of `eas observe:errors`):
+#   eas workflow:run observe-error.yml
+#   eas workflow:run observe-error.yml -F fingerprint=<fingerprint>
+#
+# Env vars required (EAS environment variables, production environment):
+#   agent credentials        the runner's variables (scripts/agent/runners/)
+#   GITHUB_TOKEN              GitHub token with issues write
+#   EXPO_TOKEN_SIMULATOR      optional personal access token; used first when
+#                             set to dispatch expo-bot-issue (see SETUP.md)
+# GH_REPO (owner/repo) is read from package.json "repository"; an EAS env var
+# named GH_REPO overrides it.
+# ──────────────────────────────────────────────────────────────────────
+name: Observe error intake
+
+on:
+  observe:
+    new_error:
+      # Release builds report NODE_ENV, "production", unless
+      # Observe.configure sets an environment. Development builds do not
+      # dispatch at all, so this filter mostly documents the intent.
+      environments: [production]
+      platforms: [ios, android]
+  workflow_dispatch:
+    inputs:
+      fingerprint:
+        description: Error group fingerprint to file (empty = the newest group)
+        type: string
+        default: ""
+
+jobs:
+  intake:
+    name: 1. File issue and dispatch expo-bot
+    environment: production
+    env:
+      INTAKE_SOURCE: observe
+      BASE_BRANCH: main
+      # The trigger context carries the headline fields but no stack
+      # trace; the script fetches the rest. On a manual run the context is
+      # absent and the fingerprint input (or the newest group) is used.
+      OBSERVE_FINGERPRINT: ${{ observe.event.fingerprint.value || inputs.fingerprint }}
+      OBSERVE_EVENT_ID: ${{ observe.event.id }}
+      OBSERVE_SEVERITY: ${{ observe.event.severity }}
+      OBSERVE_ENVIRONMENT: ${{ observe.event.environment }}
+      OBSERVE_PLATFORM: ${{ observe.event.platform }}
+      OBSERVE_EXCEPTION_TYPE: ${{ observe.event.exception.type }}
+      OBSERVE_EXCEPTION_MESSAGE: ${{ observe.event.exception.message }}
+      OBSERVE_OCCURRED_AT: ${{ observe.event.occurredAt }}
+    outputs:
+      issue_number: ${{ steps.intake.outputs.issue_number }}
+      issue_url: ${{ steps.intake.outputs.issue_url }}
+      run_url: ${{ steps.intake.outputs.run_url }}
+      kind: ${{ steps.intake.outputs.kind }}
+    steps:
+      - uses: eas/checkout
+      # app.config.ts imports from expo/config; eas-cli can't read the
+      # project config (observe:errors, workflow:run) without them.
+      - uses: eas/use_npm_token
+      - uses: eas/install_node_modules
+      - id: intake
+        name: Fetch the error, triage, file, dispatch
+        run: bash scripts/agent/intake.sh
+
+  report:
+    name: 2. Intake report
+    type: doc
+    needs: [intake]
+    params:
+      md: |
+        # 🔭 Observe error → issue #${{ needs.intake.outputs.issue_number }}
+
+        Triaged as **${{ needs.intake.outputs.kind }}**.
+
+        - 🐙 **[GitHub issue](${{ needs.intake.outputs.issue_url }})**: the exception, stack trace, recent occurrences, session timeline, and the agent triage
+        - 🤖 **[expo-bot run](${{ needs.intake.outputs.run_url }})**: replicating on an Expo Simulator, then opening and verifying a PR
+        - 📡 **Channel**: the fix PR gets its own `pr-<number>` update channel; surf to it from the Admin tab

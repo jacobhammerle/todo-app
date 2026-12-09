@@ -9,7 +9,7 @@
 # fix PR, and verify that PR (auto_verify=true).
 #
 # Split from testflight-feedback.yml so the event type is known
-# statically; both share scripts/agent/intake-testflight.{sh,mjs}.
+# statically; both share scripts/agent/intake.sh and intake-testflight.mjs.
 # Run manually against the newest crash:
 #   eas workflow:run testflight-crash.yml
 #
@@ -33,6 +33,7 @@ jobs:
     name: 1. File issue and dispatch expo-bot
     environment: production
     env:
+      INTAKE_SOURCE: testflight
       FEEDBACK_KIND: crash
       ASC_FEEDBACK_ID: ${{ app_store_connect.beta_feedback.id }}
       BASE_BRANCH: main
@@ -46,7 +47,7 @@ jobs:
       - uses: eas/install_node_modules
       - id: intake
         name: Fetch the crash log, triage, file, dispatch
-        run: bash scripts/agent/intake-testflight.sh
+        run: bash scripts/agent/intake.sh
 
   report:
     name: 2. Intake report

@@ -152,6 +152,75 @@ function DemoDataSection() {
   );
 }
 
+/**
+ * Errors sent on purpose. Each message carries this marker, which the
+ * intake (scripts/agent/intake-observe.mjs) recognizes: the issue is
+ * filed so the pipeline can be watched end to end, and the fix is
+ * skipped. Keep the two in step.
+ */
+const TEST_ERROR_MESSAGE = "Test error from the Admin tab";
+
+/** Two of the three paths an error takes to Expo Observe, on demand. */
+function ObserveSection() {
+  const colors = useTheme();
+
+  const reportHandled = async () => {
+    Observe.reportError(new Error(`${TEST_ERROR_MESSAGE} (handled)`));
+    // Errors dispatch when the app backgrounds; flush now so the
+    // dashboard shows it within a minute.
+    await Observe.dispatchEvents();
+    Alert.alert(
+      "Error reported",
+      "A handled error was sent to Expo Observe. The first occurrence of a new error group starts the observe-error workflow within a few minutes.",
+    );
+  };
+
+  const throwUnhandled = () => {
+    Alert.alert(
+      "Throw an unhandled error?",
+      "A release build closes and reports the error on its next launch. A development build shows the red box.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Throw",
+          style: "destructive",
+          onPress: () => {
+            // Outside the event handler and the render, so no boundary
+            // or alert catches it: the global handler records it as fatal.
+            setTimeout(() => {
+              throw new Error(`${TEST_ERROR_MESSAGE} (unhandled)`);
+            }, 0);
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <FieldGroup.Section title="Expo Observe">
+      <ListItem
+        supportingText="Observe.reportError, flushed at once"
+        trailing={<Text textStyle={{ color: colors.tint }}>Send</Text>}
+        onPress={reportHandled}
+      >
+        <Text>Report a handled error</Text>
+      </ListItem>
+      <ListItem
+        supportingText="Closes a release build; reported on the next launch"
+        trailing={<Text textStyle={{ color: colors.danger }}>Throw</Text>}
+        onPress={throwUnhandled}
+      >
+        <Text>Throw an unhandled error</Text>
+      </ListItem>
+      <FieldGroup.SectionFooter>
+        <Text>
+          {`Both messages say “${TEST_ERROR_MESSAGE}”, so the observe-error workflow files the issue and skips the fix. A new error group starts the workflow once; repeats of the same error do not.`}
+        </Text>
+      </FieldGroup.SectionFooter>
+    </FieldGroup.Section>
+  );
+}
+
 export default function AdminScreen() {
   const { markInteractive } = useObserve();
   const { currentlyRunning } = useUpdates();
@@ -173,6 +242,9 @@ export default function AdminScreen() {
     try {
       await action();
     } catch (error) {
+      // Recovered here, so neither the global handler nor the boundary
+      // sees it; report it so the field failure still reaches Observe.
+      Observe.reportError(error);
       Alert.alert(errorTitle, String(error));
     } finally {
       setSwitching(false);
@@ -235,6 +307,7 @@ export default function AdminScreen() {
               </Text>
             </ListItem>
           </FieldGroup.Section>
+          <ObserveSection />
           <DemoDataSection />
         </FieldGroup>
       </Host>
@@ -376,6 +449,7 @@ export default function AdminScreen() {
           />
         </FieldGroup.Section>
 
+        <ObserveSection />
         <DemoDataSection />
       </FieldGroup>
     </Host>
