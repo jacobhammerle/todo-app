@@ -91,24 +91,53 @@ argent_device
 sleep 15
 
 # Deterministic floor beneath the AI verifier: the Tasks screen ("Add a
-# task") is on screen (polls, relaunches once; comment-lib.sh).
-wait_for_home "Add a task"
+# task") is on screen (polls, relaunches once; comment-lib.sh). With
+# --crash-ok, a PR build that shows its error fallback at launch (before
+# and after a relaunch) is a FAIL verdict with the fallback's error text,
+# screenshot, and tree as evidence, not an errored run; the verifier agent
+# is skipped (there is no screen to drive).
+wait_for_home "Add a task" --crash-ok
 
-# The verifier prompt lives in the repo (YAML has a 16 kB server limit).
-cp .eas/expo-bot-verify-prompt.md /tmp/verify-prompt.md
-printf '\nThe PR under test is #%s: "%s".\n' "$PR_NUMBER" "$PR_TITLE" >> /tmp/verify-prompt.md
-printf '\nThe device udid for every argent command is: %s\n' "$UDID" >> /tmp/verify-prompt.md
-printf 'The app id (<app-id>) for every --bundleId flag is: %s\n' "$APP_ID" >> /tmp/verify-prompt.md
-if [ -n "${INSTRUCTION:-}" ]; then
-  printf "\nReviewer guidance for this run (from the ${BOT} comment): %s\n" "$INSTRUCTION" >> /tmp/verify-prompt.md
+rm -f /tmp/verify-verdict.md
+if [ -n "$HOME_CRASHED" ]; then
+  cat > /tmp/verify-verdict.md <<EOF
+FAIL: The PR build shows its error fallback at launch: ${HOME_CRASH_MESSAGE}
+
+### What I checked
+
+1. Installed the PR build on a cloud iOS simulator and launched it.
+2. Waited for the Tasks screen, then relaunched the app once.
+
+### What I observed
+
+The root error boundary's fallback ("Something went wrong") was on screen
+both times, before any interaction; the Tasks screen never appeared
+(1-launch-error-fallback.png, home-snapshot.txt). The error text on the
+fallback: \`${HOME_CRASH_MESSAGE}\`.
+
+### Assessment
+
+The app throws while rendering its first frame, so none of the PR's
+checks could run. The native tabs mount every screen at launch, so the
+throwing screen can be any tab.
+EOF
+else
+  # The verifier prompt lives in the repo (YAML has a 16 kB server limit).
+  cp .eas/expo-bot-verify-prompt.md /tmp/verify-prompt.md
+  printf '\nThe PR under test is #%s: "%s".\n' "$PR_NUMBER" "$PR_TITLE" >> /tmp/verify-prompt.md
+  printf '\nThe device udid for every argent command is: %s\n' "$UDID" >> /tmp/verify-prompt.md
+  printf 'The app id (<app-id>) for every --bundleId flag is: %s\n' "$APP_ID" >> /tmp/verify-prompt.md
+  if [ -n "${INSTRUCTION:-}" ]; then
+    printf "\nReviewer guidance for this run (from the ${BOT} comment): %s\n" "$INSTRUCTION" >> /tmp/verify-prompt.md
+  fi
+
+  echo "Running the verifier agent..."
+  # The verdict file is the contract; the agent's exit code is not. The
+  # timeout is the hard backstop: a hung agent is killed, leaves no verdict,
+  # and the run fails closed.
+  bash scripts/agent/run-agent.sh run --prompt-file /tmp/verify-prompt.md \
+    --profile simulator --max-turns 120 --timeout 20m
 fi
-
-echo "Running the verifier agent..."
-# The verdict file is the contract; the agent's exit code is not. The
-# timeout is the hard backstop: a hung agent is killed, leaves no verdict,
-# and the run fails closed.
-bash scripts/agent/run-agent.sh run --prompt-file /tmp/verify-prompt.md \
-  --profile simulator --max-turns 120 --timeout 20m
 
 if [ ! -s /tmp/verify-verdict.md ]; then
   echo "FAIL: verifier produced no verdict file (agent error, timeout, or runaway)." > /tmp/verify-verdict.md
