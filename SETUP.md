@@ -14,6 +14,13 @@ Add two [secrets](https://docs.expo.dev/eas/environment-variables/) to the proje
 - `CLAUDE_CODE_OAUTH_TOKEN`: the agent's credential, from [`claude setup-token`](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
 - `GITHUB_TOKEN`: a [fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with issues, pull requests, and contents write
 
+The intake workflows label the issues they file. `bug` and `enhancement` exist on every repo; create the other two:
+
+```bash
+gh label create testflight --description "Filed from a TestFlight submission"
+gh label create observe --description "Filed from an Expo Observe error group"
+```
+
 Simulator sessions need no extra secret. The jobs start them with the token EAS gives every workflow run. [Expo Simulators](https://docs.expo.dev/eas/simulators/reference/usage-and-billing/) is included on the Starter, Production, and Enterprise plans; check the account that owns the project with `eas simulator:availability`. A "Not authorized" from `simulator:start` means that account is on the Free plan or its billing is past due. If your access comes through a different account (an organization you belong to, for example), add a [personal access token](https://docs.expo.dev/accounts/programmatic-access/) from that account as a third secret, `EXPO_TOKEN_SIMULATOR`. The scripts use it first whenever it is set.
 
 Add one plain-text variable, `APP_VARIANT`, to each environment so the fingerprint jobs hash the same icons the builds use: `develop` in `development` and `preview`, `production` in `production`. Without it the fingerprint never matches a build and every workflow builds instead of reusing or repacking.
@@ -42,6 +49,12 @@ eas workflow:run qa-swarm.yml
 ```
 
 For the TestFlight loop, ship one build with `eas build -p ios --profile production --submit`, add yourself as a tester, and [connect the App Store Connect app](https://docs.expo.dev/eas/workflows/syntax/) on expo.dev.
+
+For the Observe loop, nothing more is needed: the preview and production build profiles include [expo-observe](https://docs.expo.dev/eas/observe/) and upload source maps. Install a release build, open the Admin tab, and send a test error from the Expo Observe section. The first occurrence of a new error group starts [observe-error.yml](.eas/workflows/observe-error.yml) within a few minutes, as long as the file is on the default branch of the connected repo. Error groups from before the workflow landed never start it; file one of those by hand:
+
+```bash
+eas workflow:run observe-error.yml -F fingerprint=<fingerprint from eas observe:errors>
+```
 
 ## Or hand it off to your agent to get set up
 

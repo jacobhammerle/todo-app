@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { Observe } from "expo-observe";
 import * as Updates from "expo-updates";
 import { useEffect, useRef } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
@@ -89,8 +90,10 @@ export function UpdateMonitor() {
       try {
         if (!isUpdatePending) await Updates.fetchUpdateAsync();
         await Updates.reloadAsync();
-      } catch {
+      } catch (error) {
         // One attempt per update: the next poll that changes state retries.
+        // A critical update that fails to install is worth knowing about.
+        Observe.reportError(error);
         installing.current = false;
       }
     })();

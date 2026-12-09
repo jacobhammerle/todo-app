@@ -22,6 +22,31 @@ flowchart LR
     E --> F[Merge and ship]
 ```
 
+## Observe Error Agentic Workflow
+
+The same loop with [Expo Observe](https://docs.expo.dev/eas/observe/) as the reporter. No tester has to notice anything: the first time a release build reports a new error, the workflow starts.
+
+1. **The app reports an error.** [expo-observe](https://docs.expo.dev/eas/observe/errors/) records unhandled JavaScript errors and native crashes on its own. The root error boundary in [_layout.tsx](src/app/_layout.tsx) adds render errors with their component stack, and `Observe.reportError` adds the errors the app recovers from. Builds upload source maps, so stack traces name files and lines.
+2. **Observe fires the workflow.** A new error group [starts](https://docs.expo.dev/eas/workflows/syntax/#onobservenew_error) [observe-error.yml](.eas/workflows/observe-error.yml) once. Repeats of the same error do not.
+3. **An agent files the issue.** The job pulls the error group, its recent occurrences with stack traces, and the session timeline that led to the newest one, with [`eas observe:errors`](https://docs.expo.dev/eas/observe/eas-cli/) and `eas observe:session`. An agent maps the stack trace to a screen, writes a cause hypothesis and reproduction steps, and opens a GitHub issue. The same fingerprint seen again is added to the open issue instead.
+4. **Reproduce, fix, verify, merge.** From here the issue takes the same path as a TestFlight report: reproduced on an Expo Simulator, fixed in a PR, verified on a second simulator, and shipped over the air or in a new build.
+
+The TestFlight and Observe intakes share one wrapper, [intake.sh](scripts/agent/intake.sh), and one library, [intake-lib.mjs](scripts/agent/intake-lib.mjs), for the agent triage, the duplicate check, the issue, and the dispatch. Each reporter adds only its fetch, its facts, and its prompt: [intake-observe.mjs](scripts/agent/intake-observe.mjs) and [observe-triage-prompt.md](.eas/observe-triage-prompt.md). A third reporter is one more pair of files.
+
+To watch it run, open the Admin tab of a release build and use the Expo Observe section: report a handled error, or throw an unhandled one. Both carry a marker the intake recognizes, so the issue is filed with the full triage and the fix is skipped.
+
+<br>
+
+```mermaid
+flowchart LR
+    A[Error in the field] --> B[Expo Observe: new error group]
+    B --> C[GitHub issue with stack trace and session]
+    C --> D[Reproduced on an Expo Simulator]
+    D --> E[Fix PR]
+    E --> F[Verified on an Expo Simulator]
+    F --> G[Merge and ship]
+```
+
 ## Comment-driven Agentic Helpers
 
 Mention the bot on a pull request or an issue and a GitHub Action routes the comment to an [EAS Workflow](https://docs.expo.dev/eas/workflows/get-started/). Every helper runs on an [Expo Simulator](https://docs.expo.dev/eas/simulators/). The mention is yours to pick: it is the `botHandle` field in [package.json](package.json), `@expo-bot` by default, and every message and branch name follows it.

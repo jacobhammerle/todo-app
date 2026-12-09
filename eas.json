@@ -30,7 +30,8 @@
       },
       "ios": {
         "simulator": true
-      }
+      },
+      "uploadSourceMaps": true
     },
     "production": {
       "autoIncrement": true,
@@ -46,7 +47,8 @@
       },
       "android": {
         "resourceClass": "medium"
-      }
+      },
+      "uploadSourceMaps": true
     }
   },
   "submit": {

@@ -31,8 +31,10 @@
 #   GITHUB_TOKEN              GitHub token with issues write
 # GH_REPO (owner/repo) is read from package.json "repository"; an EAS env var
 # named GH_REPO overrides it.
-# Logic lives in scripts/agent/intake-testflight.{sh,mjs} and the triage
-# prompt in .eas/testflight-triage-prompt.md (EAS caps YAML at 16 kB).
+# Logic lives in scripts/agent/intake.sh and intake-testflight.mjs (the
+# steps every intake shares are in intake-lib.mjs; observe-error.yml
+# reuses them) and the triage prompt in .eas/testflight-triage-prompt.md
+# (EAS caps YAML at 16 kB).
 # ──────────────────────────────────────────────────────────────────────
 name: TestFlight feedback intake
 
@@ -48,6 +50,7 @@ jobs:
     name: 1. File issue and dispatch expo-bot
     environment: production
     env:
+      INTAKE_SOURCE: testflight
       FEEDBACK_KIND: screenshot
       ASC_FEEDBACK_ID: ${{ app_store_connect.beta_feedback.id }}
       BASE_BRANCH: main
@@ -64,7 +67,7 @@ jobs:
       - uses: eas/install_node_modules
       - id: intake
         name: Fetch the submission, triage, file, dispatch
-        run: bash scripts/agent/intake-testflight.sh
+        run: bash scripts/agent/intake.sh
 
   report:
     name: 2. Intake report
